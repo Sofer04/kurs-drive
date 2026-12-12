@@ -1,0 +1,194 @@
+package ru.kurs.drive;
+import android.app.*;
+import android.content.*;
+import android.location.*;
+import android.media.*;
+import android.media.session.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.service.notification.NotificationListenerService;
+import android.speech.tts.TextToSpeech;
+import android.view.*;
+import android.webkit.*;
+import android.widget.Toast;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import org.json.JSONObject;
+import com.yandex.mapkit.MapKitFactory;
+import com.yandex.mapkit.mapview.MapView;
+import com.yandex.mapkit.map.CameraPosition;
+import com.yandex.mapkit.geometry.Point;
+import com.yandex.mapkit.ScreenPoint;
+import com.yandex.mapkit.traffic.TrafficLayer;
+import android.widget.FrameLayout;
+
+public class Drive extends Activity implements LocationListener {
+ public static class Listener extends NotificationListenerService {}
+ static final String MUSIC="ru.yandex.music", HOST="appassets.androidplatform.net";
+ WebView web;
+ MapView base;
+ TrafficLayer traffic;
+ Routing routing;
+ static boolean initialized;
+ boolean useMap=true;
+ void camera(double lat,double lon,double zoom,double density){
+  if(base==null||base.getWidth()==0)return;
+  com.yandex.mapkit.map.Map m=base.getMapWindow().getMap();
+  Point center=new Point(lat,lon);
+  float z=(float)zoom;
+  m.move(new CameraPosition(center,z,0,0));
+  double offset=360*64/(256*Math.pow(2,zoom));
+  ScreenPoint a=base.getMapWindow().worldToScreen(center);
+  ScreenPoint b=base.getMapWindow().worldToScreen(new Point(lat,lon+offset));
+  if(a!=null&&b!=null&&b.getX()>a.getX()){
+   double ratio=64*density/(b.getX()-a.getX());
+   if(ratio>.2&&ratio<5&&Math.abs(ratio-1)>.001)
+    m.move(new CameraPosition(center,z+(float)(Math.log(ratio)/Math.log(2)),0,0));
+  }
+ }
+ TextToSpeech tts;
+ LocationManager gps;
+ boolean tracking,voiceReady;
+ void notice(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
+ void open(Intent intent){try{startActivity(intent);}catch(Exception e){notice("РџСЂРёР»РѕР¶РµРЅРёРµ РЅРµРґРѕСЃС‚СѓРїРЅРѕ");}}
+ public void onCreate(Bundle b){
+  super.onCreate(b);
+  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  gps=getSystemService(LocationManager.class);
+  tts=new TextToSpeech(this,status->{if(status==0)voiceReady=tts.setLanguage(new Locale("ru","RU"))>=0;});
+  FrameLayout root=new FrameLayout(this);
+  setContentView(root);
+  if(!initialized){
+   MapKitFactory.setApiKey(BuildConfig.MAP_KEY);
+   MapKitFactory.setLocale("ru_RU");
+   MapKitFactory.initialize(getApplicationContext());
+   initialized=true;
+  }
+  base=new MapView(this);
+  root.addView(base);
+  base.getMapWindow().getMap().getLogo().setAlignment(new com.yandex.mapkit.logo.Alignment(com.yandex.mapkit.logo.HorizontalAlignment.RIGHT,com.yandex.mapkit.logo.VerticalAlignment.BOTTOM));
+  traffic=MapKitFactory.getInstance().createTrafficLayer(base.getMapWindow());
+  traffic.setTrafficVisible(true);
+  web=new WebView(this);
+  web.setBackgroundColor(0);
+  root.addView(web);
+  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setDomStorageEnabled(true);
+  s.setUserAgentString(s.getUserAgentString()+" KursDrive/0.2");
+  web.addJavascriptInterface(new Controls(),"Kurs");
+  web.setWebViewClient(new WebViewClient(){
+   public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
+    if(r.isForMainFrame()&&"https".equals(r.getUrl().getScheme()))open(new Intent(Intent.ACTION_VIEW,r.getUrl()));
+    return true;
+   }
+   public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+    Uri u=r.getUrl();
+    if(!HOST.equals(u.getHost())){
+     if(!r.isForMainFrame()&&"https".equals(u.getScheme())&&Arrays.asList("tiles.openfreemap.org","tile.openstreetmap.org").contains(u.getHost()))return null;
+     return fail();
+    }
+    try{
+     String p=u.getPath();
+     if(p.equals("/search"))return remote("https://photon.komoot.io/api/?limit=7&lat=55.75&lon=37.61&q="+Uri.encode(u.getQueryParameter("q")));
+     if(p.equals("/route"))return remote("https://router.project-osrm.org/route/v1/driving/"+u.getQueryParameter("a")+";"+u.getQueryParameter("b")+"?alternatives=true&overview=full&steps=true&geometries=geojson");
+     if(p.equals("/lights"))return remote("https://maps.mail.ru/osm/tools/overpass/api/interpreter?data="+Uri.encode("[out:json][timeout:15];node[highway=traffic_signals]("+u.getQueryParameter("box")+");out skel;"));
+     if(!p.equals("/index.html")&&!p.matches("/assets/[a-zA-Z0-9._-]+"))return fail();
+     String mime=p.endsWith(".js")?"application/javascript":p.endsWith(".css")?"text/css":p.endsWith(".html")?"text/html":p.endsWith(".woff2")?"font/woff2":"application/octet-stream";
+     WebResourceResponse response=new WebResourceResponse(mime,null,getAssets().open(p.substring(1)));
+     response.setResponseHeaders(Collections.singletonMap("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'none'; connect-src 'self' https://tiles.openfreemap.org; img-src 'self' data: https://tile.openstreetmap.org"));
+     return response;
+    }catch(Exception e){return fail();}
+   }
+  });
+  web.loadUrl("https://"+HOST+"/index.html");
+ }
+ WebResourceResponse fail(){return new WebResourceResponse("text/plain","utf-8",502,"Unavailable",null,new ByteArrayInputStream(new byte[0]));}
+ WebResourceResponse remote(String url)throws Exception{
+  HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+  c.setConnectTimeout(10000);c.setReadTimeout(18000);c.setRequestProperty("User-Agent","KursDrive/0.2 Android");
+  return new WebResourceResponse("application/json","utf-8",c.getInputStream());
+ }
+ class Controls {
+  @JavascriptInterface public void search(int id,String query,double lat,double lon){
+   runOnUiThread(()->{
+    try{if(routing==null)routing=new Routing(web);routing.find(id,query,lat,lon);}
+    catch(Exception e){web.evaluateJavascript("window.routeAnswer("+id+",null)",null);}
+   });
+  }
+  @JavascriptInterface public void route(int id,double x,double y,double x2,double y2){
+   runOnUiThread(()->{
+    try{if(routing==null)routing=new Routing(web);routing.query(id,x,y,x2,y2);}
+    catch(Exception e){web.evaluateJavascript("window.routeAnswer("+id+",null)",null);}
+   });
+  }
+  @JavascriptInterface public boolean yandex(){return true;}
+  @JavascriptInterface public void move(double lat,double lon,double zoom,double density){
+   runOnUiThread(()->{if(useMap)camera(lat,lon,zoom,density);});
+  }
+  @JavascriptInterface public void layers(boolean visible,boolean jams,boolean night){
+   runOnUiThread(()->{
+    useMap=visible;
+    base.setVisibility(visible?View.VISIBLE:View.INVISIBLE);
+    base.getMapWindow().getMap().setNightModeEnabled(night);
+    traffic.setTrafficVisible(visible&&jams);
+   });
+  }
+  @JavascriptInterface public void locate(boolean start){runOnUiThread(()->{
+   tracking=start;if(!start)gps.removeUpdates(Drive.this);
+   else if(checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")!=0)requestPermissions(new String[]{"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"},1);
+   else begin();
+  });}
+  @JavascriptInterface public void speak(String text){runOnUiThread(()->{
+   if(text.isEmpty())tts.stop();
+   else if(voiceReady)tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"turn");
+   else notice("РЈСЃС‚Р°РЅРѕРІРёС‚Рµ СЂСѓСЃСЃРєРёР№ РіРѕР»РѕСЃ РІ РЅР°СЃС‚СЂРѕР№РєР°С… СЃРёРЅС‚РµР·Р° СЂРµС‡Рё");
+  });}
+  @JavascriptInterface public void launch(){runOnUiThread(()->{
+   Intent i=getPackageManager().getLaunchIntentForPackage(MUSIC);
+   if(i==null)notice("РЈСЃС‚Р°РЅРѕРІРёС‚Рµ РЇРЅРґРµРєСЃ РњСѓР·С‹РєСѓ РЅР° РјР°РіРЅРёС‚РѕР»Сѓ");else open(i);
+  });}
+  @JavascriptInterface public void settings(){runOnUiThread(()->open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));}
+  @JavascriptInterface public String player(String cmd){
+   try{
+    ComponentName component=new ComponentName(Drive.this,Listener.class);
+    if(!getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(component))return "{}";
+    for(MediaController c:getSystemService(MediaSessionManager.class).getActiveSessions(component)){
+     if(!MUSIC.equals(c.getPackageName()))continue;
+     PlaybackState state=c.getPlaybackState();
+     boolean playing=state!=null&&state.getState()==PlaybackState.STATE_PLAYING;
+     MediaController.TransportControls controls=c.getTransportControls();
+     switch(cmd){
+      case "next":controls.skipToNext();break;
+      case "prev":controls.skipToPrevious();break;
+      case "toggle":if(playing)controls.pause();else controls.play();break;
+     }
+     JSONObject data=new JSONObject().put("allowed",true).put("connected",true).put("playing",playing);
+     MediaMetadata m=c.getMetadata();
+     if(m!=null)data.put("title",m.getString(MediaMetadata.METADATA_KEY_TITLE)).put("artist",m.getString(MediaMetadata.METADATA_KEY_ARTIST));
+     return data.toString();
+    }
+    return "{\"allowed\":true}";
+   }catch(Exception e){return "{}";}
+  }
+ }
+ public void onRequestPermissionsResult(int code,String[] p,int[] result){if(tracking)begin();}
+ void begin(){
+  try{
+   if(checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")!=0||!gps.isProviderEnabled("gps"))throw new SecurityException();
+   gps.requestLocationUpdates("gps",1000,0,this);
+  }catch(Exception e){tracking=false;web.evaluateJavascript("window.noGps()",null);}
+ }
+ public void onLocationChanged(Location l){
+  if(tracking)web.evaluateJavascript("window.fix("+l.getLongitude()+","+l.getLatitude()+","+l.getAccuracy()+","+l.getSpeed()+","+l.getBearing()+")",null);
+ }
+ public void onProviderDisabled(String name){if(tracking)web.evaluateJavascript("window.noGps()",null);}
+ public void onProviderEnabled(String name){}
+ public void onStatusChanged(String name,int status,Bundle data){}
+ protected void onStart(){super.onStart();MapKitFactory.getInstance().onStart();base.onStart();}
+ protected void onStop(){base.onStop();MapKitFactory.getInstance().onStop();super.onStop();}
+ protected void onPause(){super.onPause();gps.removeUpdates(this);tts.stop();}
+ protected void onResume(){super.onResume();if(tracking)begin();}
+ protected void onDestroy(){gps.removeUpdates(this);tts.shutdown();web.destroy();super.onDestroy();}
+ public void onBackPressed(){web.evaluateJavascript("document.querySelector('dialog').open ? (document.querySelector('dialog').close(),true) : false",v->{if(!"true".equals(v))finish();});}
+}

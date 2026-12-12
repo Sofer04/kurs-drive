@@ -1,0 +1,19 @@
+{
+  "name": "kurs-drive",
+  "version": "0.4.0",
+  "scripts": {
+    "build": "vite build --target chrome89"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource/manrope": "^5.3.2",
+    "@mapbox/vector-tile": "^3.0.0",
+    "leaflet": "^1.9.4",
+    "lucide": "^1.91.0",
+    "pbf": "^5.2.1"
+  },
+  "private": true,
+  "devDependencies": {
+    "vite": "^8.4.2"
+  }
+}

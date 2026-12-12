@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' version '8.9.2' }
+def mapKey = providers.environmentVariable('MAPKIT_API_KEY')
+    .orElse(providers.gradleProperty('MAPKIT_API_KEY')).getOrElse('').trim()
+if (!(mapKey ==~ /[0-9a-fA-F-]{36}/)) {
+    throw new GradleException('Set MAPKIT_API_KEY in the environment or user Gradle properties')
+}
+android {
+ namespace 'ru.kurs.drive'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'ru.kurs.drive'
+  minSdk 26
+  targetSdk 35
+  versionCode 3
+  versionName "0.4"
+  buildConfigField 'String','MAP_KEY','"'+mapKey+'"'
+ }
+ buildFeatures { buildConfig true }
+ packaging { jniLibs { useLegacyPackaging true } }
+ sourceSets.main {
+  manifest.srcFile 'AndroidManifest.xml'
+  java.srcDirs=['src']
+  assets.srcDirs=['dist']
+  res.srcDirs=['res']
+ }
+ lint { checkReleaseBuilds false }
+}
+dependencies {
+ implementation 'com.yandex.android:maps.mobile:4.45.0-full'
+}
+
