@@ -1,4 +1,8 @@
-# Курс 0.4
+# Курс 0.4.1
+
+**[Скачать APK для Android](https://github.com/Sofer04/kurs-drive/releases/latest/download/Kurs-0.4.1.apk)**
+
+Без ключа приложение открывает OpenStreetMap. Для подключения Яндекс Карт и пробок выберите «Настройки → Ключ Яндекс MapKit». Ключ хранится на устройстве.
 
 Навигатор для Android-магнитол с горизонтальным экраном. Яндекс MapKit отвечает за карту, слой пробок, поиск и автомобильные маршруты. В меню слоёв можно выбрать резервную карту OpenStreetMap. Управление Яндекс Музыкой работает через медиасеанс приложения на самой магнитоле.
 
@@ -8,7 +12,7 @@
 
 Для проверки использовались JDK 21, Android SDK Platform 35, Build Tools 35.0.0 и Node.js 24. Gradle Wrapper входит в проект. Укажите путь к SDK через ANDROID_HOME или local.properties.
 
-Задайте MAPKIT_API_KEY в переменной окружения или в пользовательском файле ~/.gradle/gradle.properties. Используйте ключ [MapKit SDK](https://yandex.ru/maps-api/docs/mapkit/android/generated/getting_started.html) для пакета ru.kurs.drive. Ключ встраивается в APK. Храните APK и данные подписи вне Git.
+Для сборки ключ не требуется. Идентификатор приложения — ru.kurs.drive.
 
 Из корня проекта в PowerShell выполните
 

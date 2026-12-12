@@ -269,6 +269,7 @@ function renderLights(){
 map.on('moveend',renderLights)
 function settings(){
  modal('Карта и маршрут')
+ if(window.Kurs?.configureMapKit)item(main,MapPinned,'Ключ Яндекс MapKit',nativeMap?'Заменить или удалить ключ':'Подключить Яндекс Карты и пробки',()=>{dialog.close();window.Kurs.configureMapKit()})
  if(nativeMap)item(main,Layers,useYandex?'Яндекс Карты':'OpenStreetMap',useYandex?'Оставить только резервную карту':'Включить карту Яндекса',()=>{useYandex=!useYandex;layers();settings()})
  item(main,enabled?Check:Traffic,'Светофоры '+(enabled?'включены':'выключены'),'Данные Яндекса или OpenStreetMap. Цвет сигнала не транслируется. При отдалении видна только часть значков.',()=>{enabled=!enabled;renderLights();settings()})
  item(main,Moon,'Ночной режим',document.body.classList.contains('night')?'Включён':'Выключен',()=>{document.body.classList.toggle('night');layers();settings()})

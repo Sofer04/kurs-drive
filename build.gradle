@@ -1,9 +1,4 @@
 plugins { id 'com.android.application' version '8.9.2' }
-def mapKey = providers.environmentVariable('MAPKIT_API_KEY')
-    .orElse(providers.gradleProperty('MAPKIT_API_KEY')).getOrElse('').trim()
-if (!(mapKey ==~ /[0-9a-fA-F-]{36}/)) {
-    throw new GradleException('Set MAPKIT_API_KEY in the environment or user Gradle properties')
-}
 android {
  namespace 'ru.kurs.drive'
  compileSdk 35
@@ -11,9 +6,8 @@ android {
   applicationId 'ru.kurs.drive'
   minSdk 26
   targetSdk 35
-  versionCode 3
-  versionName "0.4"
-  buildConfigField 'String','MAP_KEY','"'+mapKey+'"'
+  versionCode 4
+  versionName "0.4.1"
  }
  buildFeatures { buildConfig true }
  packaging { jniLibs { useLegacyPackaging true } }

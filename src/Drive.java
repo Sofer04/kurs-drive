@@ -32,6 +32,38 @@ public class Drive extends Activity implements LocationListener {
  TrafficLayer traffic;
  Routing routing;
  static boolean initialized;
+ SharedPreferences prefs;
+ void configureMap(){
+  android.widget.EditText input=new android.widget.EditText(this);
+  input.setHint("Ключ MapKit SDK");
+  input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Яндекс Карты")
+   .setMessage("Введите личный ключ MapKit SDK. Он сохранится на устройстве. После сохранения текущий маршрут закроется.")
+   .setView(input).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null);
+  if(prefs.contains("key"))builder.setNeutralButton("Удалить ключ",(dialog,which)->{
+   prefs.edit().remove("key").apply();
+   recreate();
+  });
+  AlertDialog dialog=builder.create();
+  dialog.show();
+  dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   String key=input.getText().toString().trim();
+   if(!key.matches("(?i)[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")){
+    input.setError("Проверьте формат ключа");return;
+   }
+   if(!prefs.edit().putString("key",key).commit()){notice("Не удалось сохранить ключ");return;}
+   dialog.dismiss();
+   if(initialized){
+    new AlertDialog.Builder(this).setMessage("Чтобы применить новый ключ, закройте Курс и запустите снова.")
+      .setCancelable(false).setPositiveButton("Закрыть",(d,w)->{
+       finishAndRemoveTask();
+       android.os.Process.killProcess(android.os.Process.myPid());
+      }).show();
+   }else recreate();
+  });
+ }
  boolean useMap=true;
  void camera(double lat,double lon,double zoom,double density){
   if(base==null||base.getWidth()==0)return;
@@ -52,7 +84,7 @@ public class Drive extends Activity implements LocationListener {
  LocationManager gps;
  boolean tracking,voiceReady;
  void notice(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
- void open(Intent intent){try{startActivity(intent);}catch(Exception e){notice("РџСЂРёР»РѕР¶РµРЅРёРµ РЅРµРґРѕСЃС‚СѓРїРЅРѕ");}}
+ void open(Intent intent){try{startActivity(intent);}catch(Exception e){notice("Приложение недоступно");}}
  public void onCreate(Bundle b){
   super.onCreate(b);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -60,8 +92,11 @@ public class Drive extends Activity implements LocationListener {
   tts=new TextToSpeech(this,status->{if(status==0)voiceReady=tts.setLanguage(new Locale("ru","RU"))>=0;});
   FrameLayout root=new FrameLayout(this);
   setContentView(root);
+  prefs=getSharedPreferences("mapkit",MODE_PRIVATE);
+  String key=prefs.getString("key","");
+  if(!key.isEmpty()){
   if(!initialized){
-   MapKitFactory.setApiKey(BuildConfig.MAP_KEY);
+   MapKitFactory.setApiKey(key);
    MapKitFactory.setLocale("ru_RU");
    MapKitFactory.initialize(getApplicationContext());
    initialized=true;
@@ -71,6 +106,7 @@ public class Drive extends Activity implements LocationListener {
   base.getMapWindow().getMap().getLogo().setAlignment(new com.yandex.mapkit.logo.Alignment(com.yandex.mapkit.logo.HorizontalAlignment.RIGHT,com.yandex.mapkit.logo.VerticalAlignment.BOTTOM));
   traffic=MapKitFactory.getInstance().createTrafficLayer(base.getMapWindow());
   traffic.setTrafficVisible(true);
+  }
   web=new WebView(this);
   web.setBackgroundColor(0);
   root.addView(web);
@@ -122,7 +158,8 @@ public class Drive extends Activity implements LocationListener {
     catch(Exception e){web.evaluateJavascript("window.routeAnswer("+id+",null)",null);}
    });
   }
-  @JavascriptInterface public boolean yandex(){return true;}
+  @JavascriptInterface public boolean yandex(){return base!=null;}
+  @JavascriptInterface public void configureMapKit(){runOnUiThread(Drive.this::configureMap);}
   @JavascriptInterface public void move(double lat,double lon,double zoom,double density){
    runOnUiThread(()->{if(useMap)camera(lat,lon,zoom,density);});
   }
@@ -142,11 +179,11 @@ public class Drive extends Activity implements LocationListener {
   @JavascriptInterface public void speak(String text){runOnUiThread(()->{
    if(text.isEmpty())tts.stop();
    else if(voiceReady)tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"turn");
-   else notice("РЈСЃС‚Р°РЅРѕРІРёС‚Рµ СЂСѓСЃСЃРєРёР№ РіРѕР»РѕСЃ РІ РЅР°СЃС‚СЂРѕР№РєР°С… СЃРёРЅС‚РµР·Р° СЂРµС‡Рё");
+   else notice("Установите русский голос в настройках синтеза речи");
   });}
   @JavascriptInterface public void launch(){runOnUiThread(()->{
    Intent i=getPackageManager().getLaunchIntentForPackage(MUSIC);
-   if(i==null)notice("РЈСЃС‚Р°РЅРѕРІРёС‚Рµ РЇРЅРґРµРєСЃ РњСѓР·С‹РєСѓ РЅР° РјР°РіРЅРёС‚РѕР»Сѓ");else open(i);
+   if(i==null)notice("Установите Яндекс Музыку на магнитолу");else open(i);
   });}
   @JavascriptInterface public void settings(){runOnUiThread(()->open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));}
   @JavascriptInterface public String player(String cmd){
@@ -185,8 +222,8 @@ public class Drive extends Activity implements LocationListener {
  public void onProviderDisabled(String name){if(tracking)web.evaluateJavascript("window.noGps()",null);}
  public void onProviderEnabled(String name){}
  public void onStatusChanged(String name,int status,Bundle data){}
- protected void onStart(){super.onStart();MapKitFactory.getInstance().onStart();base.onStart();}
- protected void onStop(){base.onStop();MapKitFactory.getInstance().onStop();super.onStop();}
+ protected void onStart(){super.onStart();if(base!=null){MapKitFactory.getInstance().onStart();base.onStart();}}
+ protected void onStop(){if(base!=null){base.onStop();MapKitFactory.getInstance().onStop();}super.onStop();}
  protected void onPause(){super.onPause();gps.removeUpdates(this);tts.stop();}
  protected void onResume(){super.onResume();if(tracking)begin();}
  protected void onDestroy(){gps.removeUpdates(this);tts.shutdown();web.destroy();super.onDestroy();}
