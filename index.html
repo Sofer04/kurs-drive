@@ -1,8 +1,8 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Курс — Навигатор</title></head>
 <body><div id="map"></div>
 <div id="speed" hidden>0</div><section id="panel">
-<header><svg width="37" height="37" viewBox="0 0 40 40"><rect width="40" height="40" rx="13" fill="#285cff"/><path d="M8 29 19 7Q20 5 21 7L32 29Q33 32 30 31L20 26 10 31Q7 32 8 29" fill="white"/></svg>Курс<button id="sound" title="Голосовые подсказки"></button><button id="options" title="Настройки"></button></header>
-<div id="fields"><div class="dots"></div><input id="from" placeholder="Откуда" autocomplete="off" aria-label="Откуда"><input id="to" placeholder="Куда" autocomplete="off" aria-label="Куда"><button id="swap" title="Поменять местами"></button></div>
+<header><svg width="37" height="37" viewBox="0 0 40 40"><rect width="40" height="40" rx="13" fill="#285cff"/><path d="M8 29 19 7Q20 5 21 7L32 29Q33 32 30 31L20 26 10 31Q7 32 8 29" fill="white"/></svg>Курс<button hidden id="clearRoute" title="Сбросить маршрут"></button><button id="sound" title="Голосовые подсказки"></button><button id="options" title="Настройки"></button></header>
+<div id="fields"><div class="dots"></div><input enterkeyhint="search" id="from" placeholder="Откуда" autocomplete="off" aria-label="Откуда"><input enterkeyhint="search" id="to" placeholder="Куда едем?" autocomplete="off" aria-label="Куда"><button id="swap" title="Поменять местами"></button></div>
 <div id="results" hidden></div><div id="summary"></div>
 </section>
 <aside><button id="layers" title="Слои карты"></button><button id="traffic" title="Пробки"></button><div><button id="plus" title="Приблизить"></button><button id="minus" title="Отдалить"></button></div><button id="center" title="Весь маршрут"></button><button id="gps" title="Моё местоположение"></button></aside>

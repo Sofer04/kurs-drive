@@ -18,6 +18,31 @@ class Routing {
  final DrivingRouter router=DirectionsFactory.getInstance().createDrivingRouter(DrivingRouterType.ONLINE);
  DrivingSession session;
  final SearchManager search=SearchFactory.getInstance().createSearchManager(SearchManagerType.ONLINE);
+ final SuggestSession suggestions=search.createSuggestSession();
+ SuggestSession.SuggestListener suggestionListener;
+ void suggest(int id,String query,double lat,double lon){
+  suggestionListener=new SuggestSession.SuggestListener(){
+   public void onResponse(SuggestResponse response){
+    try{
+     JSONArray data=new JSONArray();
+     for(SuggestItem s:response.getItems()){
+      if(s.getTitle()==null)continue;
+      JSONObject obj=new JSONObject().put("name",s.getTitle().getText())
+       .put("description",s.getSubtitle()==null?"":s.getSubtitle().getText())
+       .put("query",s.getSearchText()).put("uri",s.getUri());
+      if(s.getCenter()!=null)obj.put("c",pair(s.getCenter()));
+      data.put(obj);
+     }
+     answer(id,data);
+    }catch(Exception e){answer(id,null);}
+   }
+   public void onError(com.yandex.runtime.Error error){answer(id,null);}
+  };
+  com.yandex.mapkit.geometry.BoundingBox area=new com.yandex.mapkit.geometry.BoundingBox(
+   new Point(Math.max(-85,lat-.16),Math.max(-180,lon-.3)),
+   new Point(Math.min(85,lat+.16),Math.min(180,lon+.3)));
+  suggestions.suggest(query,area,new SuggestOptions().setSuggestWords(false).setStrictBounds(false),suggestionListener);
+ }
  Session address;
  Session.SearchListener listener;
  void find(int id,String query,double lat,double lon){
@@ -40,7 +65,9 @@ class Routing {
    }
    public void onSearchError(com.yandex.runtime.Error error){answer(id,null);}
   };
-  address=search.submit(query,Geometry.fromPoint(new Point(lat,lon)),new SearchOptions().setResultPageSize(7),listener);
+  if(query.startsWith("ymaps:")||query.startsWith("yandexmaps:"))
+   address=search.resolveURI(query,new SearchOptions(),listener);
+  else address=search.submit(query,Geometry.fromPoint(new Point(lat,lon)),new SearchOptions().setResultPageSize(7),listener);
  }
  DrivingSession.DrivingRouteListener callback;
  Routing(WebView w){view=w;}

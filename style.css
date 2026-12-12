@@ -36,3 +36,18 @@ input{height:48px}
 .source{display:block;width:100%;font-size:13px;color:#67758c;min-height:32px;margin:6px 0 -7px}.night .source{color:#bbd0f7}
 .car svg{width:48px;height:48px;filter:drop-shadow(0 2px 3px #35313894)}
 .night .base{filter:invert(1) hue-rotate(180deg) contrast(.78) brightness(1.12)}.night #speed{background:#232937;color:white}.night aside button:hover{background:#37425b}.night input:focus{color:white}
+[hidden]{display:none!important}
+#panel.empty #from,#panel.empty #swap,#panel.empty .dots,#panel.editing #swap,#panel.editing .dots,#panel.editing:not(.origin) #from,#panel.editing.origin #to,#panel.editing header,#panel.editing #summary{display:none}
+#panel.empty #fields,#panel.editing #fields{padding:0 15px}
+#panel.empty input{font-size:18px}
+#panel.editing{z-index:610;max-height:calc(100vh - 24px);top:10px;bottom:auto;display:flex;flex-direction:column;width:min(470px,calc(100vw - 90px));padding:12px}
+#panel.editing #results{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+#panel.editing #fields{flex:none}
+#panel.editing input{font-size:18px;border:0}
+#panel.editing #results button{min-height:52px;padding:9px 12px}
+#panel.editing #results svg{color:var(--blue)}
+#panel.editing #results small{line-height:1.35}
+#panel.editing~footer{display:none}
+#clearRoute{margin-left:auto}
+#clearRoute:not([hidden])+#sound{margin-left:0}
+#swap:disabled{opacity:.35}

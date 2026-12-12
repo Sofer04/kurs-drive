@@ -1,4 +1,6 @@
 plugins { id 'com.android.application' version '8.9.2' }
+def personalKey = providers.environmentVariable('KURS_PERSONAL_MAPKIT_KEY').getOrElse('').trim()
+if (personalKey && !(personalKey ==~ /[0-9A-Fa-f-]{36}/)) throw new GradleException('Invalid MapKit key format')
 android {
  namespace 'ru.kurs.drive'
  compileSdk 35
@@ -6,8 +8,9 @@ android {
   applicationId 'ru.kurs.drive'
   minSdk 26
   targetSdk 35
-  versionCode 4
-  versionName "0.4.1"
+  versionCode 5
+  versionName "0.5"
+  buildConfigField 'String', 'MAP_KEY', '"' + personalKey + '"'
  }
  buildFeatures { buildConfig true }
  packaging { jniLibs { useLegacyPackaging true } }

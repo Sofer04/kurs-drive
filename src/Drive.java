@@ -93,7 +93,7 @@ public class Drive extends Activity implements LocationListener {
   FrameLayout root=new FrameLayout(this);
   setContentView(root);
   prefs=getSharedPreferences("mapkit",MODE_PRIVATE);
-  String key=prefs.getString("key","");
+  String key=BuildConfig.MAP_KEY.isEmpty()?prefs.getString("key",""):BuildConfig.MAP_KEY;
   if(!key.isEmpty()){
   if(!initialized){
    MapKitFactory.setApiKey(key);
@@ -146,6 +146,13 @@ public class Drive extends Activity implements LocationListener {
   return new WebResourceResponse("application/json","utf-8",c.getInputStream());
  }
  class Controls {
+  @JavascriptInterface public boolean personal(){return !BuildConfig.MAP_KEY.isEmpty();}
+  @JavascriptInterface public void suggest(int id,String query,double lat,double lon){
+   runOnUiThread(()->{
+    try{if(routing==null)routing=new Routing(web);routing.suggest(id,query,lat,lon);}
+    catch(Exception e){web.evaluateJavascript("window.routeAnswer("+id+",null)",null);}
+   });
+  }
   @JavascriptInterface public void search(int id,String query,double lat,double lon){
    runOnUiThread(()->{
     try{if(routing==null)routing=new Routing(web);routing.find(id,query,lat,lon);}
@@ -214,6 +221,10 @@ public class Drive extends Activity implements LocationListener {
   try{
    if(checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")!=0||!gps.isProviderEnabled("gps"))throw new SecurityException();
    gps.requestLocationUpdates("gps",1000,0,this);
+   web.evaluateJavascript("window.gpsStarted()",null);
+   Location previous=gps.getLastKnownLocation("gps");
+   if(previous!=null&&SystemClock.elapsedRealtimeNanos()-previous.getElapsedRealtimeNanos()<15000000000L)
+    onLocationChanged(previous);
   }catch(Exception e){tracking=false;web.evaluateJavascript("window.noGps()",null);}
  }
  public void onLocationChanged(Location l){

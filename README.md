@@ -1,6 +1,8 @@
-# Курс 0.4.1
+# Курс 0.5
 
-**[Скачать APK для Android](https://github.com/Sofer04/kurs-drive/releases/latest/download/Kurs-0.4.1.apk)**
+**[Скачать публичный APK 0.4.1 для Android](https://github.com/Sofer04/kurs-drive/releases/latest/download/Kurs-0.4.1.apk)**
+
+При запуске карта открывается без маршрута. Начните вводить адрес в «Куда едем?» и выберите дом из подсказок. Можно задать адрес отправления вручную или использовать GPS. Крестик очищает маршрут.
 
 Без ключа приложение открывает OpenStreetMap. Для подключения Яндекс Карт и пробок выберите «Настройки → Ключ Яндекс MapKit». Ключ хранится на устройстве.
 
@@ -12,7 +14,7 @@
 
 Для проверки использовались JDK 21, Android SDK Platform 35, Build Tools 35.0.0 и Node.js 24. Gradle Wrapper входит в проект. Укажите путь к SDK через ANDROID_HOME или local.properties.
 
-Для сборки ключ не требуется. Идентификатор приложения — ru.kurs.drive.
+Для сборки ключ не требуется. Только для личной сборки можно задать KURS_PERSONAL_MAPKIT_KEY в окружении Gradle. Такой APK содержит ключ и не предназначен для публичных релизов. Идентификатор приложения — ru.kurs.drive.
 
 Из корня проекта в PowerShell выполните
 
@@ -30,6 +32,6 @@ APK появится в build/outputs/apk/debug/. После изменения 
 - src/Routing.java выполняет поиск и расчёт маршрутов Яндекса.
 - main.js, index.html и style.css содержат интерфейс и логику ведения.
 - atlas.js отображает резервную карту. Данные © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), картографические тайлы [OpenFreeMap](https://openfreemap.org/).
-- signals.json содержит выборку светофоров из OpenStreetMap для центра Москвы. example.json содержит пример маршрута OSRM.
+- signals.json содержит выборку светофоров из OpenStreetMap для центра Москвы.
 
 Проверено на эмуляторе Android 14. Работа на реальной магнитоле, голосовые команды в движении и управление установленной Яндекс Музыкой требуют отдельной проверки.

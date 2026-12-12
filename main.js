@@ -5,7 +5,7 @@ import '@fontsource/manrope/cyrillic-800.css'
 import '@fontsource/manrope/cyrillic-600.css'
 import '@fontsource/manrope/latin-600.css'
 import './style.css'
-import example from './example.json'
+
 import signals from './signals.json'
 import {createElement,Volume2,VolumeX,Settings2,ArrowDownUp,Layers,TrafficCone,Plus,Minus,LocateFixed,Navigation,SkipBack,SkipForward,Play,Pause,X,List,Route,MapPin,Check,Music,MapPinned,Sun,Moon,TrafficCone as Traffic,Flag,ArrowUp,ArrowLeft,ArrowRight} from 'lucide'
 const $=id=>document.getElementById(id),dialog=document.querySelector('dialog'),main=document.querySelector('main')
@@ -53,10 +53,10 @@ layers()
 map.on('move zoom resize',syncMap)
 const ll=([x,y])=>L.latLng(y,x),xy=p=>[p.lng,p.lat],small=()=>innerWidth<innerHeight
 const lines=L.layerGroup().addTo(map),lights=L.layerGroup().addTo(map)
-let points=[{name:'Москва-Сити',c:[37.5395,55.749]},{name:'Парк Горького',c:[37.6014,55.731]}],routes=[],chosen=0,path=[],steps=[],remaining=[],version=0,watch=null,voice=true,marker,follow=true
+let points=[null,null],routes=[],chosen=0,path=[],steps=[],remaining=[],version=0,watch=null,voice=true,marker,follow=true
 const fields=[$('from'),$('to')]
 function fit(){
- if(!path.length)return
+ if(!path.length||!results.hidden)return
  map.invalidateSize({pan:false})
  const b=small()?[[36,140],[75,$('panel').offsetHeight+52]]:[[$("panel").offsetWidth+55,70],[95,65]]
  map.fitBounds(L.latLngBounds(path),{paddingTopLeft:b[0],paddingBottomRight:b[1],maxZoom:17,animate:false})
@@ -101,12 +101,12 @@ function draw(index=0){
  pin(path[0],false);pin(path[path.length-1],true)
  renderLights()
  if(watch!==null)return
- $('fields').hidden=false
+ $('fields').hidden=false;sync()
  $('summary').innerHTML=(routes.length>1?routes.map((v,i)=>'<button class="alt '+(i===index?'active':'')+'">'+duration(v.duration)+'</button>').join(''):'')+stats(r.duration,r.distance)+'<div class="row"><button id="go" class="primary">'+icon(Navigation)+'Поехали</button><button id="steps" class="secondary" title="Манёвры">'+icon(List)+'</button></div>'
  document.querySelectorAll('.alt').forEach((el,i)=>el.onclick=()=>draw(i))
  $('steps').onclick=showSteps;$('go').onclick=start
  const source=document.createElement('button');source.className='source'
- source.textContent=r.instructions?'Яндекс · с учётом пробок ↻':r===example.routes[0]?'Пример · обновить маршрут ↻':'OSRM · без пробок ↻'
+ source.textContent=r.instructions?'Яндекс · с учётом пробок ↻':'OSRM · без пробок ↻'
  source.onclick=build;$('summary').append(source);fit()
 }
 const queries=new Map()
@@ -118,7 +118,6 @@ function yandexRoutes(id){
  window.Kurs.route(id,...points[0].c,...points[1].c)
  })
 }
-function sync(){fields.forEach((f,i)=>f.value=points[i].name);$('results').hidden=true}
 async function build(){
  const v=++version;sync()
  if(watch===null){lines.clearLayers();path=[];$('summary').innerHTML='<p>Строим маршрут…</p>'}
@@ -135,60 +134,135 @@ async function build(){
  if(watch!==null){toast('Не удалось перестроить маршрут');return}
  $('summary').innerHTML='<p>Маршрут недоступен. Проверьте адреса и подключение.</p><button class="item">Повторить</button>';$('summary').lastChild.onclick=build}
 }
-function select(i,p){points[i]=p;map.closePopup();build()}
-$('swap').onclick=()=>{points.reverse();build()}
-let pending=null
+let editing=1,searchId=0,searchTimer,pending=null,gpsTimeout
+const results=$('results')
+function sync(){
+ ++searchId;clearTimeout(searchTimer)
+ fields.forEach((f,i)=>{f.value=points[i]?.name||'';f.blur()})
+ results.hidden=true
+ $('panel').classList.remove('editing','origin')
+ $('panel').classList.toggle('empty',!points[0]&&!points[1])
+ $('clearRoute').hidden=!points.some(Boolean)
+ $('center').hidden=!path.length
+ $('swap').disabled=!points.every(Boolean)
+}
+function discard(){
+ ++version
+ routes=[];chosen=0;path=[];steps=[];lines.clearLayers()
+ $('summary').replaceChildren()
+ renderLights()
+}
+function clearRoute(){
+ pending=null;clearTimeout(gpsTimeout);window.Kurs?.locate(false)
+ points=[null,null];editing=1;discard();sync();map.closePopup()
+}
+$('clearRoute').onclick=clearRoute
+function select(i,p){
+ if(!p?.c)return
+ pending=null;clearTimeout(gpsTimeout);window.Kurs?.locate(false)
+ points[i]=p;map.closePopup();discard();sync()
+ if(points.every(Boolean)){build();return}
+ pin(ll(p.c),i===1)
+ map.setView(ll(p.c),16,{animate:false})
+ if(i===1){
+  item($('summary'),LocateFixed,'От моего местоположения','Или введите адрес в поле «Откуда»',fromGps)
+  fromGps()
+ }else fields[1].focus()
+}
+function fromGps(){position(c=>select(0,{name:'Моя позиция',c}))}
+$('swap').onclick=()=>{if(points.every(Boolean)){points.reverse();build()}}
 function position(fn){
  pending=fn;toast('Определяем местоположение…');window.Kurs?.locate(true)
+ clearTimeout(gpsTimeout)
 }
-window.noGps=()=>{pending=null;if(watch!==null)stop();else window.Kurs?.locate(false);toast('Включите GPS и разрешите точное местоположение')}
+window.gpsStarted=()=>{
+ if(!pending)return
+ clearTimeout(gpsTimeout)
+ gpsTimeout=setTimeout(()=>{if(pending){pending=null;if(watch===null)window.Kurs?.locate(false);toast('Нет сигнала GPS. Введите адрес отправления.')}},15000)
+}
+window.noGps=()=>{pending=null;if(watch!==null)stop();else window.Kurs?.locate(false);toast('GPS недоступен. Можно указать адрес отправления.')}
 window.fix=(longitude,latitude,accuracy,speed,bearing)=>{
- if(pending){const cb=pending;pending=null;cb([longitude,latitude]);if(watch===null)window.Kurs?.locate(false)}
+ if(pending&&accuracy<150){$('toast').hidden=true;const cb=pending;pending=null;cb([longitude,latitude]);if(watch===null)window.Kurs?.locate(false)}
  if(watch!==null){$('speed').textContent=Math.round(speed*3.6);update({coords:{longitude,latitude,accuracy,bearing}})}
 }
-let editing=1,searchId=0
-const results=$('results')
-fields.forEach((field,i)=>{
- field.onfocus=()=>{editing=i;field.select();results.hidden=false;results.replaceChildren();item(results,LocateFixed,'Моё местоположение','',()=>position(c=>select(i,{name:'Моя позиция',c})));item(results,MapPin,'Указать на карте','Нажмите на нужное место',()=>{sync();toast('Выберите точку на карте')})}
- field.onkeydown=async e=>{
- if(e.key==='Escape'){sync();field.blur();return}
- if(e.key!=='Enter')return
- const q=field.value.trim(),id=++searchId
- if(!q)return
- results.hidden=false;results.textContent='Ищем…'
- try{
- field.blur()
- if(useYandex){
- const places=await new Promise(resolve=>{
+function lookup(method,q,id){
+ return new Promise(resolve=>{
  const c=map.getCenter()
  queries.set(-id,resolve)
- setTimeout(()=>window.routeAnswer(-id,null),9000)
- window.Kurs.search(-id,q,c.lat,c.lng)
+ setTimeout(()=>window.routeAnswer(-id,null),method==='suggest'?3500:8500)
+ window.Kurs[method](-id,q,c.lat,c.lng)
  })
- if(id!==searchId||field.value.trim()!==q)return
- if(places?.length){
+}
+async function search(i,full=false,pick=null){
+ clearTimeout(searchTimer)
+ const field=fields[i],q=field.value.trim(),id=++searchId
+ if(!q)return
+ if(pick)field.blur()
+ results.hidden=false;results.textContent=pick?'Уточняем адрес…':'Ищем…'
+ try{
+ let places=[]
+ if(useYandex){
+ const query=pick?.query||[pick?.description,pick?.name].filter(Boolean).join(', ')||q
+ const uri=/^(ymaps|yandexmaps):/.test(pick?.uri||'')?pick.uri:null
+ places=await lookup(full?'search':'suggest',uri||query,id)
+ if(id!==searchId)return
+ if(!places?.length&&uri)places=await lookup('search',query,id)
+ if(id!==searchId)return
+ if(pick&&places?.length){select(i,{...places[0],name:pick.name});return}
+ if(!places?.length&&!full)return search(i,true)
+ }
+ if(!places?.length){
+ const data=await api('/search?q='+encodeURIComponent(pick?.query||pick?.name||q))
+ if(id!==searchId)return
+ places=data.features.map(f=>{
+ const p=f.properties
+ const name=[p.street,p.housenumber].filter(Boolean).join(' ')||p.name||p.city||p.country
+ return {name,c:f.geometry.coordinates,description:[p.city,p.district,p.country].filter(Boolean).join(', ')}
+ })
+ }
+ if(id!==searchId)return
  results.replaceChildren()
- for(const p of places)item(results,MapPin,p.name,p.description||'Яндекс Карты',()=>select(i,p))
- return
+ const seen=new Set()
+ for(const p of places){
+ const key=p.name+' '+(p.description||'')
+ if(!p.name||seen.has(key))continue
+ seen.add(key)
+ item(results,MapPin,p.name,p.description||'',()=>{
+ if(p.c)select(i,p)
+ else search(i,true,p)
+ })
  }
- }
- const data=await api('/search?q='+encodeURIComponent(q))
- if(id!==searchId||field.value.trim()!==q)return
+ if(!results.children.length)results.textContent='Уточните улицу, дом или город.'
+ }catch{if(id===searchId)results.textContent='Поиск недоступен. Проверьте подключение и повторите ввод.'}
+}
+function defaults(i){
  results.replaceChildren()
- for(const f of data.features){
- const p=f.properties,name=p.name||[p.street,p.housenumber].filter(Boolean).join(' ')||p.city||p.country||'Точка'
- item(results,MapPin,name,[p.city,p.district,p.country].filter(Boolean).join(', '),()=>select(i,{name,c:f.geometry.coordinates}))
+ item(results,LocateFixed,'Моё местоположение','',()=>{sync();position(c=>select(i,{name:'Моя позиция',c}))})
+ item(results,MapPin,'Указать на карте','',()=>{sync();toast('Выберите точку на карте')})
+}
+fields.forEach((field,i)=>{
+ field.onfocus=()=>{
+ pending=null;clearTimeout(gpsTimeout);window.Kurs?.locate(false)
+ ++searchId;clearTimeout(searchTimer);editing=i;field.select()
+ $('panel').classList.add('editing');$('panel').classList.toggle('origin',i===0)
+ results.hidden=false;defaults(i)
  }
- if(!results.children.length)results.textContent='Ничего не найдено. Уточните адрес.'
- }catch{results.textContent='Поиск недоступен. Выберите точку на карте.'}
+ field.onkeydown=e=>{
+ if(e.key==='Escape')sync()
+ if(e.key==='Enter'&&!e.isComposing){e.preventDefault();search(i,true)}
  }
- field.oninput=()=>{results.replaceChildren();item(results,MapPin,'Найти адрес','Или нажмите Enter',()=>field.onkeydown({key:'Enter'}))}
+ field.oninput=()=>{
+ ++searchId;clearTimeout(searchTimer)
+ if(field.value.trim().length<2){defaults(i);return}
+ results.textContent='Ищем…'
+ searchTimer=setTimeout(()=>search(i),350)
+ }
 })
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#fields,#results'))sync()})
+document.addEventListener('pointerdown',e=>{if(!results.hidden&&!e.target.closest('#fields,#results'))sync()})
 map.on('click',({latlng:p})=>{
  if(watch!==null)return
  const box=document.createElement('div')
- for(const i of [editing,1-editing])item(box,i?Flag:MapPin,i?'Сюда':'Отсюда','',()=>select(i,{name:p.lat.toFixed(5)+', '+p.lng.toFixed(5),c:xy(p)}))
+ for(const i of [editing,1-editing])item(box,i?Flag:MapPin,i?'Сюда':'Отсюда','',()=>select(i,{name:'Точка на карте',c:xy(p)}))
  L.popup().setLatLng(p).setContent(box).openOn(map)
 })
 let lastReroute=0,lastSpoken='',misses=0
@@ -208,7 +282,7 @@ function stop(){
 function start(){
  $('speed').hidden=false
  toast('Определяем ваше местоположение…');follow=true;lastReroute=0;misses=0;lastSpoken=''
- map.closePopup();$('fields').hidden=true
+ map.closePopup();$('fields').hidden=true;$('clearRoute').hidden=true
  $('summary').innerHTML='<div class="turn">Ожидаем GPS…</div><div id="progress"></div><div class="row"><button id="stop" class="primary">Завершить</button><button id="list" class="secondary">'+icon(List)+'</button></div>'
  $('stop').onclick=stop;$('list').onclick=showSteps
  watch=1;window.Kurs?.locate(true)
@@ -258,7 +332,7 @@ function renderLights(){
  seen.push(pt)
  L.marker([n.lat,n.lon],{interactive:false,icon:L.divIcon({className:'',iconSize:[13,26],html:'<div class="light"><i></i><i></i><i></i></div>'})}).addTo(lights)
  }
- if(!nativeLights?.length&&!localBox.contains(area)&&!boxLoaded?.contains(area)&&map.getZoom()>=13&&!(map.getZoom()<15&&path.length&&localBox.contains(L.latLngBounds(path)))){
+ if(!nativeLights?.length&&!localBox.contains(area.getCenter())&&!boxLoaded?.contains(area)&&map.getZoom()>=13&&!(map.getZoom()<15&&path.length&&localBox.contains(L.latLngBounds(path)))){
  lightTimeout=setTimeout(async()=>{
  const b=area.pad(.1)
  if(b.getNorth()-b.getSouth()>.16||b.getEast()-b.getWest()>.32)return
@@ -269,7 +343,7 @@ function renderLights(){
 map.on('moveend',renderLights)
 function settings(){
  modal('Карта и маршрут')
- if(window.Kurs?.configureMapKit)item(main,MapPinned,'Ключ Яндекс MapKit',nativeMap?'Заменить или удалить ключ':'Подключить Яндекс Карты и пробки',()=>{dialog.close();window.Kurs.configureMapKit()})
+ if(window.Kurs?.configureMapKit&&!window.Kurs.personal())item(main,MapPinned,'Ключ Яндекс MapKit',nativeMap?'Заменить или удалить ключ':'Подключить Яндекс Карты и пробки',()=>{dialog.close();window.Kurs.configureMapKit()})
  if(nativeMap)item(main,Layers,useYandex?'Яндекс Карты':'OpenStreetMap',useYandex?'Оставить только резервную карту':'Включить карту Яндекса',()=>{useYandex=!useYandex;layers();settings()})
  item(main,enabled?Check:Traffic,'Светофоры '+(enabled?'включены':'выключены'),'Данные Яндекса или OpenStreetMap. Цвет сигнала не транслируется. При отдалении видна только часть значков.',()=>{enabled=!enabled;renderLights();settings()})
  item(main,Moon,'Ночной режим',document.body.classList.contains('night')?'Включён':'Выключен',()=>{document.body.classList.toggle('night');layers();settings()})
@@ -304,7 +378,9 @@ for(const id of ['prev','toggle','next'])$(id).onclick=()=>{poll(id);setTimeout(
 setInterval(()=>{if(!document.hidden)poll()},2300)
 setInterval(()=>{if(watch===null&&$('go'))$('summary').querySelector('.stats').outerHTML=stats(routes[chosen].duration,routes[chosen].distance)},30000)
 
-sync();routes=example.routes;draw();poll()
+map.setView([55.751,37.617],13,{animate:false})
+$('clearRoute').innerHTML=icon(X)
+sync();poll()
 window.addEventListener('resize',()=>{if(watch===null)fit()})
 
 
