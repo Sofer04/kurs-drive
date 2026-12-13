@@ -153,13 +153,13 @@ function discard(){
  renderLights()
 }
 function clearRoute(){
- pending=null;clearTimeout(gpsTimeout);window.Kurs?.locate(false)
+ endLocation()
  points=[null,null];editing=1;discard();sync();map.closePopup()
 }
 $('clearRoute').onclick=clearRoute
 function select(i,p){
  if(!p?.c)return
- pending=null;clearTimeout(gpsTimeout);window.Kurs?.locate(false)
+ endLocation()
  points[i]=p;map.closePopup();discard();sync()
  if(points.every(Boolean)){build();return}
  pin(ll(p.c),i===1)
@@ -171,19 +171,63 @@ function select(i,p){
 }
 function fromGps(){position(c=>select(0,{name:'Моя позиция',c}))}
 $('swap').onclick=()=>{if(points.every(Boolean)){points.reverse();build()}}
+let browsing=false,centerOnce=false
+const geo=$('geoStatus')
+const statusText={
+ denied:['Нет доступа к геопозиции','Разрешения → Местоположение → Точное'],
+ approximate:['Доступна примерная позиция','Разрешите точную геопозицию для навигации'],
+ off:['Геолокация выключена','Включить в настройках устройства'],
+ missing:['Источник координат недоступен','Проверить настройки геолокации'],
+ waiting:['Определяем местоположение…','Открыть настройки геолокации'],
+ slow:['Ждём сигнал GPS','Проверьте приём на открытом месте или укажите адрес'],
+ weak:['Низкая точность позиции','Ждём более точные координаты']
+}
+function setStatus(state){
+ geo.hidden=!state
+ if(!state)return
+ const [title,sub]=statusText[state]
+ geo.innerHTML=icon(LocateFixed)+'<span>'+title+'<small>'+sub+'</small></span>'
+ geo.onclick=()=>window.Kurs.locationSettings(state==='denied'||state==='approximate')
+}
+function endLocation(){
+ pending=null;browsing=false;centerOnce=false;clearTimeout(gpsTimeout)
+ setStatus(null);window.Kurs?.locate(false)
+}
 function position(fn){
- pending=fn;toast('Определяем местоположение…');window.Kurs?.locate(true)
- clearTimeout(gpsTimeout)
+ pending=fn;browsing=!fn;centerOnce=browsing
+ clearTimeout(gpsTimeout);setStatus('waiting')
+ window.Kurs?.locate(true)
 }
-window.gpsStarted=()=>{
- if(!pending)return
+window.gpsState=state=>{
+ if(!pending&&!browsing&&watch===null)return
  clearTimeout(gpsTimeout)
- gpsTimeout=setTimeout(()=>{if(pending){pending=null;if(watch===null)window.Kurs?.locate(false);toast('Нет сигнала GPS. Введите адрес отправления.')}},15000)
+ setStatus(state)
+ if(state==='waiting')gpsTimeout=setTimeout(()=>setStatus('slow'),20000)
+ if(watch!==null&&state!=='waiting'){
+ $('speed').textContent='–'
+ document.querySelector('.turn').textContent=statusText[state][0]
+ }
 }
-window.noGps=()=>{pending=null;if(watch!==null)stop();else window.Kurs?.locate(false);toast('GPS недоступен. Можно указать адрес отправления.')}
-window.fix=(longitude,latitude,accuracy,speed,bearing)=>{
- if(pending&&accuracy<150){$('toast').hidden=true;const cb=pending;pending=null;cb([longitude,latitude]);if(watch===null)window.Kurs?.locate(false)}
+window.fix=(longitude,latitude,accuracy,speed,bearing,precise)=>{
+ if(!pending&&!browsing&&watch===null)return
+ const p=L.latLng(latitude,longitude)
+ clearTimeout(gpsTimeout)
+ if(!precise||accuracy>90){
+ setStatus(precise?'weak':'approximate')
+ if(browsing&&centerOnce){map.setView(p,accuracy>500?12:14,{animate:false});centerOnce=false}
+ if(watch!==null){$('speed').textContent='–';document.querySelector('.turn').textContent='Ожидаем точную позицию'}
+ return
+ }
+ setStatus(null)
+ if(pending){const cb=pending;pending=null;cb([longitude,latitude]);return}
+ if(browsing&&watch===null){
+ if((!marker||centerOnce)&&follow)locate(p)
+ else marker?.setLatLng(p)
+ centerOnce=false
+ if(marker?.getElement())marker.getElement().firstChild.style.transform='rotate('+bearing+'deg)'
+ }
  if(watch!==null){$('speed').textContent=Math.round(speed*3.6);update({coords:{longitude,latitude,accuracy,bearing}})}
+ gpsTimeout=setTimeout(()=>{setStatus('slow');if(watch!==null){$('speed').textContent='–';document.querySelector('.turn').textContent='Нет свежих координат'}},20000)
 }
 function lookup(method,q,id){
  return new Promise(resolve=>{
@@ -242,7 +286,7 @@ function defaults(i){
 }
 fields.forEach((field,i)=>{
  field.onfocus=()=>{
- pending=null;clearTimeout(gpsTimeout);window.Kurs?.locate(false)
+ endLocation()
  ++searchId;clearTimeout(searchTimer);editing=i;field.select()
  $('panel').classList.add('editing');$('panel').classList.toggle('origin',i===0)
  results.hidden=false;defaults(i)
@@ -274,10 +318,10 @@ function locate(p){
  const center=map.project(p,17).subtract([Math.round($('panel').offsetWidth*.45),0])
  map.setView(map.unproject(center,17),17,{animate:false})
 }
-$('gps').onclick=()=>position(c=>{follow=true;locate(ll(c))})
+$('gps').onclick=()=>{follow=true;position(points[1]&&!points[0]?c=>select(0,{name:'Моя позиция',c}):null)}
 function stop(){
  if(marker){marker.remove();marker=null}
- window.Kurs?.locate(false);$('speed').hidden=true;watch=null;version++;window.Kurs?.speak('');draw(chosen)
+ endLocation();$('speed').hidden=true;watch=null;version++;window.Kurs?.speak('');draw(chosen)
 }
 function start(){
  $('speed').hidden=false
@@ -285,7 +329,7 @@ function start(){
  map.closePopup();$('fields').hidden=true;$('clearRoute').hidden=true
  $('summary').innerHTML='<div class="turn">Ожидаем GPS…</div><div id="progress"></div><div class="row"><button id="stop" class="primary">Завершить</button><button id="list" class="secondary">'+icon(List)+'</button></div>'
  $('stop').onclick=stop;$('list').onclick=showSteps
- watch=1;window.Kurs?.locate(true)
+ watch=1;pending=null;browsing=false;window.Kurs?.locate(true)
 }
 function update({coords}){
  if(watch===null)return
@@ -343,6 +387,7 @@ function renderLights(){
 map.on('moveend',renderLights)
 function settings(){
  modal('Карта и маршрут')
+ item(main,LocateFixed,'Доступ к местоположению','Разрешения приложения в Android',()=>{dialog.close();window.Kurs.locationSettings(true)})
  if(window.Kurs?.configureMapKit&&!window.Kurs.personal())item(main,MapPinned,'Ключ Яндекс MapKit',nativeMap?'Заменить или удалить ключ':'Подключить Яндекс Карты и пробки',()=>{dialog.close();window.Kurs.configureMapKit()})
  if(nativeMap)item(main,Layers,useYandex?'Яндекс Карты':'OpenStreetMap',useYandex?'Оставить только резервную карту':'Включить карту Яндекса',()=>{useYandex=!useYandex;layers();settings()})
  item(main,enabled?Check:Traffic,'Светофоры '+(enabled?'включены':'выключены'),'Данные Яндекса или OpenStreetMap. Цвет сигнала не транслируется. При отдалении видна только часть значков.',()=>{enabled=!enabled;renderLights();settings()})
@@ -381,6 +426,7 @@ setInterval(()=>{if(watch===null&&$('go'))$('summary').querySelector('.stats').o
 map.setView([55.751,37.617],13,{animate:false})
 $('clearRoute').innerHTML=icon(X)
 sync();poll()
+if(window.Kurs?.startupLocation){browsing=true;centerOnce=true;window.Kurs.startupLocation()}
 window.addEventListener('resize',()=>{if(watch===null)fit()})
 
 

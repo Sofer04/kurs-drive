@@ -179,9 +179,13 @@ public class Drive extends Activity implements LocationListener {
    });
   }
   @JavascriptInterface public void locate(boolean start){runOnUiThread(()->{
-   tracking=start;if(!start)gps.removeUpdates(Drive.this);
-   else if(checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")!=0)requestPermissions(new String[]{"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"},1);
-   else begin();
+   if(start)startTracking(false);
+   else{tracking=false;unsubscribe();}
+  });}
+  @JavascriptInterface public void startupLocation(){runOnUiThread(()->startTracking(true));}
+  @JavascriptInterface public void locationSettings(boolean app){runOnUiThread(()->{
+   tracking=true;
+   open(app?new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",getPackageName(),null)):new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
   });}
   @JavascriptInterface public void speak(String text){runOnUiThread(()->{
    if(text.isEmpty())tts.stop();
@@ -216,27 +220,91 @@ public class Drive extends Activity implements LocationListener {
    }catch(Exception e){return "{}";}
   }
  }
- public void onRequestPermissionsResult(int code,String[] p,int[] result){if(tracking)begin();}
+ static final String FINE=android.Manifest.permission.ACCESS_FINE_LOCATION;
+ static final String COARSE=android.Manifest.permission.ACCESS_COARSE_LOCATION;
+ boolean resumed,requesting;
+ Location latest;
+ boolean granted(String permission){return checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+ void locationState(String state){
+  if(tracking&&resumed)web.evaluateJavascript("window.gpsState('"+state+"')",null);
+ }
+ void startTracking(boolean first){
+  tracking=true;
+  if(requesting)return;
+  if(!granted(COARSE)&&!granted(FINE)){
+   boolean asked=prefs.getBoolean("askedLocation",false);
+   if(!asked||(!first&&shouldShowRequestPermissionRationale(FINE))){
+    requesting=true;
+    prefs.edit().putBoolean("askedLocation",true).apply();
+    try{requestPermissions(new String[]{FINE,COARSE},1);}
+    catch(RuntimeException e){requesting=false;locationState("denied");}
+   }else locationState("denied");
+   return;
+  }
+  begin();
+ }
+ public void onRequestPermissionsResult(int code,String[] p,int[] result){
+  super.onRequestPermissionsResult(code,p,result);
+  if(code!=1)return;
+  requesting=false;
+  if(tracking&&resumed)begin();
+ }
+ void unsubscribe(){
+  if(gps!=null)try{gps.removeUpdates(this);}catch(RuntimeException ignored){}
+  latest=null;
+ }
  void begin(){
+  if(!resumed||!tracking||requesting)return;
+  unsubscribe();
+  if(!granted(FINE)&&!granted(COARSE)){locationState("denied");return;}
+  if(gps==null){locationState("missing");return;}
+  boolean precise=granted(FINE),active=false,enabled=false;
+  Location best=null;
   try{
-   if(checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")!=0||!gps.isProviderEnabled("gps"))throw new SecurityException();
-   gps.requestLocationUpdates("gps",1000,0,this);
-   web.evaluateJavascript("window.gpsStarted()",null);
-   Location previous=gps.getLastKnownLocation("gps");
-   if(previous!=null&&SystemClock.elapsedRealtimeNanos()-previous.getElapsedRealtimeNanos()<15000000000L)
-    onLocationChanged(previous);
-  }catch(Exception e){tracking=false;web.evaluateJavascript("window.noGps()",null);}
+   if(Build.VERSION.SDK_INT>=28&&!gps.isLocationEnabled()){locationState("off");return;}
+   List<String> providers=gps.getAllProviders();
+   for(String name:new String[]{"gps","fused","network"}){
+    if(!providers.contains(name)||(!precise&&name.equals("gps")))continue;
+    try{
+     if(!gps.isProviderEnabled(name))continue;
+     enabled=true;
+     gps.requestLocationUpdates(name,1000,0,this,Looper.getMainLooper());
+     active=true;
+     Location cached=gps.getLastKnownLocation(name);
+     if(usable(cached)&&(best==null||cached.getAccuracy()<best.getAccuracy()))best=cached;
+    }catch(RuntimeException ignored){}
+   }
+  }catch(RuntimeException e){locationState("missing");return;}
+  if(!precise)locationState("approximate");
+  else if(active)locationState("waiting");
+  else if(!enabled)locationState("off");
+  else locationState("missing");
+  if(best!=null)onLocationChanged(best);
+ }
+ boolean usable(Location fix){
+  if(fix==null||!fix.hasAccuracy()||!Float.isFinite(fix.getAccuracy())||fix.getAccuracy()<=0)return false;
+  long age=SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();
+  return age>=0&&age<15000000000L&&Double.isFinite(fix.getLatitude())&&Double.isFinite(fix.getLongitude());
  }
  public void onLocationChanged(Location l){
-  if(tracking)web.evaluateJavascript("window.fix("+l.getLongitude()+","+l.getLatitude()+","+l.getAccuracy()+","+l.getSpeed()+","+l.getBearing()+")",null);
+  if(!tracking||!resumed||!usable(l))return;
+  if(latest!=null){
+   long gap=l.getElapsedRealtimeNanos()-latest.getElapsedRealtimeNanos();
+   if(gap<0||(gap<700000000L&&l.getAccuracy()>=latest.getAccuracy())||
+     (gap<6000000000L&&latest.getAccuracy()<90&&l.getAccuracy()>Math.max(90,latest.getAccuracy()*3)))return;
+  }
+  latest=l;
+  float speed=l.hasSpeed()&&Float.isFinite(l.getSpeed())?l.getSpeed():0;
+  float bearing=l.hasBearing()&&Float.isFinite(l.getBearing())?l.getBearing():0;
+  web.evaluateJavascript("window.fix("+l.getLongitude()+","+l.getLatitude()+","+l.getAccuracy()+","+speed+","+bearing+","+granted(FINE)+")",null);
  }
- public void onProviderDisabled(String name){if(tracking)web.evaluateJavascript("window.noGps()",null);}
- public void onProviderEnabled(String name){}
+ public void onProviderDisabled(String name){if(tracking&&resumed)begin();}
+ public void onProviderEnabled(String name){if(tracking&&resumed)begin();}
  public void onStatusChanged(String name,int status,Bundle data){}
  protected void onStart(){super.onStart();if(base!=null){MapKitFactory.getInstance().onStart();base.onStart();}}
  protected void onStop(){if(base!=null){base.onStop();MapKitFactory.getInstance().onStop();}super.onStop();}
- protected void onPause(){super.onPause();gps.removeUpdates(this);tts.stop();}
- protected void onResume(){super.onResume();if(tracking)begin();}
- protected void onDestroy(){gps.removeUpdates(this);tts.shutdown();web.destroy();super.onDestroy();}
+ protected void onPause(){resumed=false;unsubscribe();tts.stop();super.onPause();}
+ protected void onResume(){super.onResume();resumed=true;if(tracking&&!requesting)begin();}
+ protected void onDestroy(){unsubscribe();tts.shutdown();web.destroy();super.onDestroy();}
  public void onBackPressed(){web.evaluateJavascript("document.querySelector('dialog').open ? (document.querySelector('dialog').close(),true) : false",v->{if(!"true".equals(v))finish();});}
 }

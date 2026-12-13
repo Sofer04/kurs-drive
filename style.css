@@ -51,3 +51,6 @@ input{height:48px}
 #clearRoute{margin-left:auto}
 #clearRoute:not([hidden])+#sound{margin-left:0}
 #swap:disabled{opacity:.35}
+#geoStatus{display:flex;width:100%;margin-top:10px;padding:11px 12px;font-size:14px;line-height:1.35;text-align:left;justify-content:flex-start;background:#fff2cf;color:#614500}
+#geoStatus small{font-size:12px;color:#725e2f}
+#panel.editing #geoStatus{display:none}
