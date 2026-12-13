@@ -182,10 +182,10 @@ public class Drive extends Activity implements LocationListener {
    if(start)startTracking(false);
    else{tracking=false;unsubscribe();}
   });}
-  @JavascriptInterface public void startupLocation(){runOnUiThread(()->startTracking(true));}
+  @JavascriptInterface public void startupLocation(){runOnUiThread(()->{webReady=true;tracking=true;begin();});}
   @JavascriptInterface public void locationSettings(boolean app){runOnUiThread(()->{
    tracking=true;
-   open(app?new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",getPackageName(),null)):new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+   if(app)openPermissions();else open(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
   });}
   @JavascriptInterface public void speak(String text){runOnUiThread(()->{
    if(text.isEmpty())tts.stop();
@@ -222,23 +222,38 @@ public class Drive extends Activity implements LocationListener {
  }
  static final String FINE=android.Manifest.permission.ACCESS_FINE_LOCATION;
  static final String COARSE=android.Manifest.permission.ACCESS_COARSE_LOCATION;
- boolean resumed,requesting;
+ boolean resumed,requesting,started,manualRequest,webReady;
+ AlertDialog permissionDialog;
+ void openPermissions(){
+  try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",getPackageName(),null)));}
+  catch(RuntimeException e){open(new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS));}
+ }
+ void explainAccess(){
+  if(isFinishing()||isDestroyed()||(permissionDialog!=null&&permissionDialog.isShowing()))return;
+  permissionDialog=new AlertDialog.Builder(this)
+   .setTitle(granted(COARSE)?"Доступна только примерная позиция":"Курс не получил доступ к местоположению")
+   .setMessage("Для маршрута от вашей позиции нужен точный доступ. В настройках «Курса» откройте «Разрешения» → «Местоположение» и разрешите доступ при использовании приложения. Если есть переключатель «Точное местоположение», включите его.")
+   .setPositiveButton("Открыть настройки",(d,id)->openPermissions())
+   .setNeutralButton("Запросить доступ",(d,id)->requestAccess(true))
+   .setNegativeButton("Позже",null).show();
+ }
+ void requestAccess(boolean manual){
+  if(requesting||!resumed)return;
+  requesting=true;
+  manualRequest=manual;
+  try{requestPermissions(new String[]{FINE,COARSE},1);}
+  catch(RuntimeException e){requesting=false;locationState("denied");explainAccess();}
+ }
  Location latest;
  boolean granted(String permission){return checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
  void locationState(String state){
-  if(tracking&&resumed)web.evaluateJavascript("window.gpsState('"+state+"')",null);
+  if(webReady&&tracking&&resumed)web.evaluateJavascript("window.gpsState('"+state+"')",null);
  }
  void startTracking(boolean first){
   tracking=true;
   if(requesting)return;
-  if(!granted(COARSE)&&!granted(FINE)){
-   boolean asked=prefs.getBoolean("askedLocation",false);
-   if(!asked||(!first&&shouldShowRequestPermissionRationale(FINE))){
-    requesting=true;
-    prefs.edit().putBoolean("askedLocation",true).apply();
-    try{requestPermissions(new String[]{FINE,COARSE},1);}
-    catch(RuntimeException e){requesting=false;locationState("denied");}
-   }else locationState("denied");
+  if(!granted(FINE)&&(!first||!granted(COARSE))){
+   requestAccess(!first);
    return;
   }
   begin();
@@ -248,13 +263,14 @@ public class Drive extends Activity implements LocationListener {
   if(code!=1)return;
   requesting=false;
   if(tracking&&resumed)begin();
+  if(!granted(FINE)&&(manualRequest||!granted(COARSE)))explainAccess();
  }
  void unsubscribe(){
   if(gps!=null)try{gps.removeUpdates(this);}catch(RuntimeException ignored){}
   latest=null;
  }
  void begin(){
-  if(!resumed||!tracking||requesting)return;
+  if(!webReady||!resumed||!tracking||requesting)return;
   unsubscribe();
   if(!granted(FINE)&&!granted(COARSE)){locationState("denied");return;}
   if(gps==null){locationState("missing");return;}
@@ -304,7 +320,11 @@ public class Drive extends Activity implements LocationListener {
  protected void onStart(){super.onStart();if(base!=null){MapKitFactory.getInstance().onStart();base.onStart();}}
  protected void onStop(){if(base!=null){base.onStop();MapKitFactory.getInstance().onStop();}super.onStop();}
  protected void onPause(){resumed=false;unsubscribe();tts.stop();super.onPause();}
- protected void onResume(){super.onResume();resumed=true;if(tracking&&!requesting)begin();}
+ protected void onResume(){
+  super.onResume();resumed=true;
+  if(!started){started=true;startTracking(true);}
+  else if(tracking&&!requesting)begin();
+ }
  protected void onDestroy(){unsubscribe();tts.shutdown();web.destroy();super.onDestroy();}
  public void onBackPressed(){web.evaluateJavascript("document.querySelector('dialog').open ? (document.querySelector('dialog').close(),true) : false",v->{if(!"true".equals(v))finish();});}
 }
